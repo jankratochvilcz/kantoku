@@ -1,0 +1,127 @@
+---
+description: Customize the kantoku engineering pipeline for this repo — add or change a hard quality gate (a verification command or a required artifact section), add or remove a phase, add a human-approval gate, or define a profile. Use whenever the user wants kantoku to enforce something specific ("make it run my tests", "require a security review section", "add a staging-approval step", "gate on coverage"). Edits config only (pipeline.json / personas); never touches the conductor code.
+argument-hint: "[the gate/phase/approval you want to add or change]"
+---
+
+# customize-pipeline
+
+kantoku is **entirely config-driven**. You change what it enforces by editing two
+things — never the conductor code:
+
+- `.kantoku/pipeline.json` — phases, hard gates, approvals, revert edges, profiles
+- `.kantoku/personas/*.md` — the per-phase instructions Copilot adopts
+
+Request: $ARGUMENTS
+
+## Golden rules
+
+1. **Only edit `pipeline.json` and `personas/*.md`.** The conductor (`src/`) reads
+   this config; it needs no changes.
+2. **After every edit, validate** (see the last section). A malformed pipeline
+   fails fast and blocks all runs — always confirm it still loads.
+3. A **hard gate** is deterministic and cannot be attested away: it is real
+   command exit codes plus required artifact sections. A **judgment gate** is a
+   self-attested checklist. Put anything you want *guaranteed* into the hard gate.
+
+## Anatomy of a phase
+
+```jsonc
+{
+  "id": "implementation",
+  "title": "…",
+  "persona": "dev-designer",          // -> personas/dev-designer.md
+  "editsSource": true,                  // only true for the phase allowed to edit code
+  "produces": null,                     // or "some-report.md"
+  "hardGate": {
+    "commands": [                       // each must exit 0; run from repo root
+      { "label": "test", "run": ["npm", "run", "test"] }
+    ],
+    "artifact": {                       // required doc + headings
+      "file": "some-report.md",
+      "requiredSections": ["Deployment", "Health checks"],
+      "minChars": 200
+    },
+    "allPriorGatesGreen": true,         // optional; used by the accept phase
+    "timeoutSec": 1200
+  },
+  "judgmentGate": ["Self-attested checklist item …"],
+  "humanApproval": "commit-push",       // null, or a gate label
+  "revertableTo": ["product", "architecture"]
+}
+```
+
+## Recipe: add a command gate
+
+Add an entry to the phase's `hardGate.commands`. Each command runs from the repo
+root; add `"cwd": "subdir"` to run it inside a workspace subdirectory.
+
+```jsonc
+// e.g. gate implementation on coverage as well as tests:
+"commands": [
+  { "label": "lint",     "run": ["npm", "run", "lint"] },
+  { "label": "test",     "run": ["npm", "run", "test"] },
+  { "label": "coverage", "run": ["npm", "run", "test:coverage"] }
+]
+```
+
+`run` is an argv array (no shell). For a monorepo workspace:
+`{ "label": "api-test", "cwd": "packages/api", "run": ["npm", "run", "test"] }`.
+
+## Recipe: require an artifact section
+
+Add the heading to `requiredSections`. The gate passes only if the artifact has a
+matching `#`-heading (equality or word-boundary prefix — "Security review (auth)"
+satisfies "Security review"). Also mention it in the phase's persona so Copilot
+writes it.
+
+```jsonc
+"requiredSections": ["Technical design", "Scope files", "Security review"]
+```
+
+Then add a matching `## Security review` bullet to `personas/architect.md`.
+
+## Recipe: add a human-approval gate
+
+Set the phase's `humanApproval` to a label. The run pauses `awaiting_human_approval`
+after the phase's gate passes; a human must call `workflow_approve`.
+
+```jsonc
+"humanApproval": "staging-approval"
+```
+
+To make it profile-specific instead, use `extraApprovals` in a profile (below).
+
+## Recipe: add a phase
+
+Add a new phase object and wire the `revertableTo` edges of neighbouring phases so
+the Project Manager can route back to/through it. Create its persona file at
+`personas/<persona>.md`. Phases execute in array order (minus any `skipPhases`).
+
+## Recipe: add / change a profile
+
+Profiles tweak the pipeline without new phases:
+
+```jsonc
+"profiles": {
+  "standard": { "description": "…" },
+  "high-risk": { "description": "…", "extraApprovals": ["architecture"] },
+  "spike":     { "description": "…", "skipPhases": ["devops"] },
+  "docs-only": { "description": "Skip devops + architecture.", "skipPhases": ["architecture", "devops"] }
+}
+```
+
+## Validate every change (required)
+
+`pipeline.json` must be valid JSON (no trailing commas / comments) and pass the
+conductor's structural checks. Confirm with the debug CLI — it loads the pipeline
+and starts a throwaway run:
+
+```bash
+node .kantoku/bin/harness.mjs start "config smoke-test" --session cfgcheck
+node .kantoku/bin/harness.mjs status --session cfgcheck   # shows the new phase/gate
+node .kantoku/bin/harness.mjs cancel --session cfgcheck
+```
+
+If `start` throws (e.g. "revertableTo unknown phase", "duplicate phase id",
+"missing persona"), fix the config and re-run. Only report success once the smoke
+test loads cleanly and reflects your change.

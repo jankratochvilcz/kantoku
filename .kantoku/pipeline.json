@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "name": "kantoku-engineering-loop",
+  "description": "Non-linear, gate-enforced engineering pipeline. Copilot executes; the conductor enforces phase order, hard gates, human-approval gates, and Project-Manager routing (can send the run back to an earlier phase).",
+  "artifactsSubdir": "artifacts",
+  "defaultProfile": "standard",
+  "maxAttemptsPerPhase": 8,
+  "profiles": {
+    "standard": {
+      "description": "Default. Human approval on product spec, before commit/push, and before prod deploy."
+    },
+    "high-risk": {
+      "description": "Adds a human approval gate on the architecture phase.",
+      "extraApprovals": ["architecture"]
+    },
+    "spike": {
+      "description": "Exploration only. Skips the devops phase; still gates product + architecture + implementation.",
+      "skipPhases": ["devops"]
+    }
+  },
+  "overseer": {
+    "persona": "project-manager",
+    "description": "The Project Manager reviews completeness at EVERY gate. It can advance, hold for remediation, or route the run BACK to any phase listed in the current phase's revertableTo. It runs the accept phase as the final completeness sign-off."
+  },
+  "phases": [
+    {
+      "id": "product",
+      "title": "Product Manager — product spec & exit criteria",
+      "persona": "product-manager",
+      "editsSource": false,
+      "produces": "product-spec.md",
+      "hardGate": {
+        "artifact": {
+          "file": "product-spec.md",
+          "requiredSections": ["Objective", "Scope", "Non-goals", "Exit criteria"],
+          "minChars": 400
+        }
+      },
+      "judgmentGate": [
+        "Every exit criterion is objectively testable / measurable",
+        "Scope and non-goals are unambiguous",
+        "No open question blocks implementation"
+      ],
+      "humanApproval": "product-spec",
+      "revertableTo": []
+    },
+    {
+      "id": "architecture",
+      "title": "Architect — technical spec, e2e coverage, resiliency, observability",
+      "persona": "architect",
+      "editsSource": false,
+      "produces": "tech-spec.md",
+      "hardGate": {
+        "artifact": {
+          "file": "tech-spec.md",
+          "requiredSections": [
+            "Technical design",
+            "Scope files",
+            "E2E test coverage",
+            "Resiliency",
+            "Observability"
+          ],
+          "minChars": 600
+        }
+      },
+      "judgmentGate": [
+        "The design satisfies every exit criterion from the product spec",
+        "E2E test coverage requirements are concrete and enumerated",
+        "Resiliency requirements (failure modes, retries, timeouts, fallbacks) are stated",
+        "Observability requirements (logs, metrics, traces) are stated",
+        "Scope files list is complete enough to implement without guessing"
+      ],
+      "humanApproval": null,
+      "revertableTo": ["product"]
+    },
+    {
+      "id": "implementation",
+      "title": "Dev + Designer — implement to spec (only phase allowed to edit source)",
+      "persona": "dev-designer",
+      "editsSource": true,
+      "produces": null,
+      "hardGate": {
+        "comment": "Example gate: your project's verification commands, run from the repo root. Replace these with your real scripts (see the customize-pipeline skill). Each command must exit 0.",
+        "commands": [
+          { "label": "lint", "run": ["npm", "run", "lint"] },
+          { "label": "type-check", "run": ["npm", "run", "type-check"] },
+          { "label": "test", "run": ["npm", "run", "test"] }
+        ],
+        "timeoutSec": 1200
+      },
+      "judgmentGate": [
+        "Every scope file from the tech spec was addressed",
+        "The E2E coverage required by the tech spec is implemented",
+        "Every exit criterion is mapped to code and/or a test that proves it",
+        "The observability required by the tech spec is wired in",
+        "The resiliency behaviours required by the tech spec are implemented"
+      ],
+      "humanApproval": "commit-push",
+      "revertableTo": ["product", "architecture"]
+    },
+    {
+      "id": "devops",
+      "title": "DevOps — deploy & monitor health",
+      "persona": "devops",
+      "editsSource": false,
+      "produces": "deploy-report.md",
+      "hardGate": {
+        "comment": "Example gate: your project's build/release verification, run from the repo root. Replace with your real command(s).",
+        "commands": [
+          { "label": "build", "run": ["npm", "run", "build"] }
+        ],
+        "artifact": {
+          "file": "deploy-report.md",
+          "requiredSections": ["Deployment", "Health checks", "Observability"],
+          "minChars": 200
+        },
+        "timeoutSec": 1200
+      },
+      "judgmentGate": [
+        "The deployment (or dry-run) succeeded",
+        "Health checks / smoke tests pass",
+        "Observability is confirmed live (traces/metrics/logs visible)"
+      ],
+      "humanApproval": "prod-deploy",
+      "revertableTo": ["implementation", "architecture"]
+    },
+    {
+      "id": "accept",
+      "title": "Project Manager — final completeness & report",
+      "persona": "project-manager",
+      "editsSource": false,
+      "produces": "acceptance-report.md",
+      "hardGate": {
+        "allPriorGatesGreen": true,
+        "artifact": {
+          "file": "acceptance-report.md",
+          "requiredSections": ["Outcome", "Exit criteria evidence", "Residual risks"],
+          "minChars": 200
+        }
+      },
+      "judgmentGate": [
+        "The original business objective is actually solved (not just criteria ticked)",
+        "Every exit criterion is mapped to concrete evidence",
+        "Residual risks and recommended follow-ups are documented"
+      ],
+      "humanApproval": null,
+      "revertableTo": ["product", "architecture", "implementation", "devops"]
+    }
+  ]
+}
