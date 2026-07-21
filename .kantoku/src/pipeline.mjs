@@ -1,16 +1,90 @@
 // Loads and validates pipeline.json, and resolves the phase order for a profile.
+//
+// Config resolution supports two shapes so a consuming project can customize the
+// pipeline with the smallest possible file:
+//
+//   (a) FULL pipeline — the project `.kantoku/pipeline.json` has a `phases` ARRAY.
+//       It replaces the bundled default entirely.
+//
+//   (b) OVERLAY — the project file has `extends` (any truthy value, conventionally
+//       "kantoku:default") and `phases` is an OBJECT keyed by phase id. Each keyed
+//       entry is deep-merged onto the matching default phase. A phase's `hardGate`
+//       is merged, but its `commands` ARRAY is replaced wholesale (not concatenated)
+//       so a project can swap in its own gate commands. `profiles`/`defaultProfile`
+//       and any other top-level keys from the overlay override the default's.
+//
+// If no project file exists, the bundled default is loaded as-is.
 import { readFileSync } from "node:fs";
-import { PIPELINE_PATH, personaPath } from "./paths.mjs";
+import { DEFAULT_PIPELINE_PATH, personaPath, resolvePipelineSource } from "./paths.mjs";
 
 let cache = null;
 
+function isPlainObject(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
+// Deep-merge overlay onto base. Arrays REPLACE (not concat). Returns a new object.
+function deepMerge(base, overlay) {
+  if (!isPlainObject(base) || !isPlainObject(overlay)) return overlay;
+  const out = { ...base };
+  for (const [k, v] of Object.entries(overlay)) {
+    if (isPlainObject(v) && isPlainObject(base[k])) {
+      out[k] = deepMerge(base[k], v);
+    } else {
+      out[k] = v; // scalars, arrays, or new keys replace
+    }
+  }
+  return out;
+}
+
+// Apply an overlay ({ extends, phases: { <id>: {...} }, ...top-level }) onto the
+// bundled default pipeline. Phases are matched by id and deep-merged in place;
+// overlay phase ids not present in the default are appended.
+function applyOverlay(base, overlay) {
+  const merged = { ...base };
+  // Top-level keys other than `phases`/`extends` override the default.
+  for (const [k, v] of Object.entries(overlay)) {
+    if (k === "phases" || k === "extends") continue;
+    merged[k] = isPlainObject(v) && isPlainObject(base[k]) ? deepMerge(base[k], v) : v;
+  }
+  const phaseOverlays = overlay.phases || {};
+  const seen = new Set();
+  merged.phases = (base.phases || []).map((ph) => {
+    seen.add(ph.id);
+    return phaseOverlays[ph.id] ? deepMerge(ph, { ...phaseOverlays[ph.id], id: ph.id }) : ph;
+  });
+  // Allow the overlay to introduce brand-new phases (appended in declaration order).
+  for (const [id, ph] of Object.entries(phaseOverlays)) {
+    if (!seen.has(id)) merged.phases.push({ ...ph, id });
+  }
+  return merged;
+}
+
+function readJson(path) {
+  return JSON.parse(readFileSync(path, "utf8"));
+}
+
 export function loadPipeline() {
   if (cache) return cache;
-  const raw = readFileSync(PIPELINE_PATH, "utf8");
-  const p = JSON.parse(raw);
+  const { path, isProjectLocal } = resolvePipelineSource();
+  let p = readJson(path);
+
+  if (isProjectLocal && !Array.isArray(p.phases)) {
+    // Overlay mode: `phases` is an object keyed by id (or absent). Merge onto default.
+    const base = readJson(DEFAULT_PIPELINE_PATH);
+    p = applyOverlay(base, p);
+  }
+  // Otherwise `p` is a full pipeline (bundled default, or a project file that
+  // supplied a complete `phases` array) — used as-is.
+
   validate(p);
   cache = p;
   return p;
+}
+
+// Test/introspection helper: force reload on next loadPipeline().
+export function clearPipelineCache() {
+  cache = null;
 }
 
 function validate(p) {

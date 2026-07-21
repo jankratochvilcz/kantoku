@@ -7,7 +7,9 @@
 // This hook is fail-CLOSED on non-zero exit (the tool would be denied). To avoid
 // blocking ALL edits on a harness bug, we catch everything and ALLOW on error,
 // exiting 0. We only ever emit "deny" when we positively determine out-of-phase.
-import { decideEdit } from "../src/conductor.mjs";
+//
+// The conductor (which pulls in paths.mjs) is imported DYNAMICALLY, after we've had
+// a chance to pin KANTOKU_PROJECT_ROOT from the hook payload.
 
 async function readStdin() {
   const chunks = [];
@@ -17,6 +19,21 @@ async function readStdin() {
 
 function emit(permissionDecision, permissionDecisionReason) {
   process.stdout.write(JSON.stringify({ permissionDecision, permissionDecisionReason }));
+}
+
+// If the host tells us the workspace/repo root, pin PROJECT_ROOT to it before the
+// conductor (→ paths.mjs) resolves. Otherwise paths.mjs falls back to a cwd walk-up.
+function projectRootFromPayload(p) {
+  return (
+    p.projectRoot ||
+    p.project_root ||
+    p.workspaceRoot ||
+    p.workspace_root ||
+    p.workspacePath ||
+    p.repoRoot ||
+    p.cwd ||
+    null
+  );
 }
 
 const PATH_KEYS = ["path", "file_path", "filePath", "target_file", "notebook_path"];
@@ -32,6 +49,11 @@ function extractPath(args) {
 try {
   const raw = await readStdin();
   const payload = raw ? JSON.parse(raw) : {};
+  if (!process.env.KANTOKU_PROJECT_ROOT) {
+    const root = projectRootFromPayload(payload);
+    if (root) process.env.KANTOKU_PROJECT_ROOT = String(root);
+  }
+  const { decideEdit } = await import("../src/conductor.mjs");
   const sessionId = payload.sessionId || payload.session_id;
   const args = payload.toolArgs || payload.tool_args || payload.arguments || {};
   const filePath = extractPath(args);

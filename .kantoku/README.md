@@ -51,6 +51,41 @@ extension fails to load. The hooks fail **open** on an internal error (they neve
 trap you); the source-edit hook denies only when it positively determines an
 out-of-phase edit.
 
+> When installed as a **plugin**, the same two hooks are registered via the
+> repo-root `plugin.hooks.json` (pointing at `${PLUGIN_ROOT}/.kantoku/bin/hook-*.mjs`)
+> instead of the `.github/hooks/*.json` files, and the extension is contributed by
+> the plugin manifest. Enforcement is identical.
+
+## Two ways it runs: plugin vs self-host
+
+kantoku resolves **two independent roots**:
+
+- **PLUGIN_DIR** — where the engine lives (this `.kantoku/`: `src/`, `bin/`, the
+  bundled default `pipeline.json`, and `personas/`). Derived from the module's own
+  location, so it works whether the code is vendored in your repo or installed in
+  the Copilot plugin cache.
+- **PROJECT_ROOT** — the consuming repository. Resolution order: (1) the
+  `KANTOKU_PROJECT_ROOT` env var, (2) walk up from `process.cwd()` to the nearest
+  `.git` ancestor, (3) `process.cwd()`. Runs, artifacts, and your config overlay
+  all live here.
+
+That split gives two supported layouts:
+
+- **Plugin install (recommended).** kantoku is installed as a Copilot plugin; the
+  engine stays in the plugin cache. Your repo contributes only an optional
+  `.kantoku/pipeline.json` **overlay** (and optional `.kantoku/personas/*.md`
+  overrides). Run state is written to `<your-repo>/.kantoku/runs/`.
+- **Self-host.** This whole `.kantoku/` directory is copied into your repo. Here
+  PLUGIN_DIR and `<PROJECT_ROOT>/.kantoku` coincide, so you edit the shipped
+  `pipeline.json`/`personas/` directly and runs land in the same tree.
+
+Config resolution is **project-first**: a `.kantoku/pipeline.json` in PROJECT_ROOT
+wins; otherwise the bundled default is used. When the project file sets
+`extends` + a `phases` **object**, it is deep-merged onto the default (an overlay);
+when `phases` is an **array**, it replaces the default wholesale. Personas resolve
+the same way — a project `personas/<id>.md` overrides the bundled one. See the
+`customize-pipeline` skill.
+
 ## Layout
 
 ```

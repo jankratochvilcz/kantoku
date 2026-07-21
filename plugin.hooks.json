@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "hooks": {
+    "agentStop": [
+      {
+        "type": "command",
+        "bash": "node \"${PLUGIN_ROOT}/.kantoku/bin/hook-agent-stop.mjs\"",
+        "timeoutSec": 30
+      }
+    ],
+    "preToolUse": [
+      {
+        "type": "command",
+        "matcher": "create|edit|str_replace_editor|str_replace|apply_patch|write",
+        "bash": "node \"${PLUGIN_ROOT}/.kantoku/bin/hook-pre-tool-use.mjs\"",
+        "timeoutSec": 30
+      }
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "kantoku",
+  "version": "0.1.0",
+  "description": "A deterministic, gate-enforced engineering loop for GitHub Copilot CLI. Drives a session through fixed phases (product \u2192 architecture \u2192 implementation \u2192 devops \u2192 accept) with hard quality gates that cannot be skipped, human-approval gates, and project-manager revert routing.",
+  "author": {
+    "name": "jankratochvilcz"
+  },
+  "homepage": "https://github.com/jankratochvilcz/kantoku",
+  "repository": "https://github.com/jankratochvilcz/kantoku",
+  "license": "MIT",
+  "category": "workflow",
+  "keywords": [
+    "workflow",
+    "engineering",
+    "quality-gates",
+    "pipeline",
+    "conductor",
+    "hooks"
+  ],
+  "extensions": ".github/extensions/kantoku",
+  "hooks": "plugin.hooks.json",
+  "skills": ".claude/skills"
+}

@@ -5,7 +5,9 @@
 //
 // FAIL-OPEN BY DESIGN: any internal error → allow (never trap the user in an
 // infinite block). Enforcement degrades to "off" on a harness bug, never to "stuck".
-import { decideAgentStop } from "../src/conductor.mjs";
+//
+// The conductor (which pulls in paths.mjs) is imported DYNAMICALLY, after we've had
+// a chance to pin KANTOKU_PROJECT_ROOT from the hook payload.
 
 async function readStdin() {
   const chunks = [];
@@ -17,9 +19,29 @@ function emit(obj) {
   process.stdout.write(JSON.stringify(obj));
 }
 
+// If the host tells us the workspace/repo root, pin PROJECT_ROOT to it before the
+// conductor (→ paths.mjs) resolves. Otherwise paths.mjs falls back to a cwd walk-up.
+function projectRootFromPayload(p) {
+  return (
+    p.projectRoot ||
+    p.project_root ||
+    p.workspaceRoot ||
+    p.workspace_root ||
+    p.workspacePath ||
+    p.repoRoot ||
+    p.cwd ||
+    null
+  );
+}
+
 try {
   const raw = await readStdin();
   const payload = raw ? JSON.parse(raw) : {};
+  if (!process.env.KANTOKU_PROJECT_ROOT) {
+    const root = projectRootFromPayload(payload);
+    if (root) process.env.KANTOKU_PROJECT_ROOT = String(root);
+  }
+  const { decideAgentStop } = await import("../src/conductor.mjs");
   const sessionId = payload.sessionId || payload.session_id;
   const decision = decideAgentStop({ sessionId });
   if (decision.block) {

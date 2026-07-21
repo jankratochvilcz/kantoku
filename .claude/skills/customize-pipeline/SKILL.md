@@ -13,6 +13,47 @@ things — never the conductor code:
 
 Request: $ARGUMENTS
 
+## Two config shapes: overlay vs full
+
+The project's `.kantoku/pipeline.json` can be written two ways. Pick based on how
+kantoku is installed:
+
+- **Overlay (recommended when kantoku is installed as a plugin).** A tiny file
+  that `extends` the bundled default and merges in only what you change. `phases`
+  is an **object keyed by phase id**. The conductor deep-merges each entry onto
+  the matching default phase, so everything you omit is inherited. A phase's
+  `commands` array is **replaced wholesale** (not concatenated).
+
+  ```jsonc
+  {
+    "extends": "kantoku:default",
+    "phases": {
+      "implementation": {
+        "hardGate": {
+          "commands": [
+            { "label": "lint", "run": ["pnpm", "lint"] },
+            { "label": "test", "run": ["pnpm", "test"] }
+          ]
+        }
+      }
+    }
+  }
+  ```
+
+  This is usually all a project needs: point the `implementation` and `devops`
+  gates at real commands and inherit every phase/approval/artifact rule. You can
+  also override top-level keys (`profiles`, `defaultProfile`) and introduce brand
+  new phase ids in the `phases` object.
+
+- **Full (self-host / vendored engine).** `phases` is an **array** — the complete
+  pipeline, replacing the default entirely. Use this when kantoku's `.kantoku/` is
+  copied into the repo and you're editing the shipped `pipeline.json` in place.
+
+The recipes below show the *field* you edit; they apply the same in either shape
+(inside a `phases: { <id>: { … } }` entry for an overlay, or on the phase object
+in the array for full). Detection is automatic: `phases` as an object ⇒ overlay,
+as an array ⇒ full.
+
 ## Golden rules
 
 1. **Only edit `pipeline.json` and `personas/*.md`.** The conductor (`src/`) reads
@@ -121,6 +162,24 @@ node .kantoku/bin/harness.mjs start "config smoke-test" --session cfgcheck
 node .kantoku/bin/harness.mjs status --session cfgcheck   # shows the new phase/gate
 node .kantoku/bin/harness.mjs cancel --session cfgcheck
 ```
+
+**When kantoku is installed as a plugin** (the engine lives in the plugin cache,
+not in your repo), run the CLI from the plugin's `bin/` and point it at your repo
+so it loads *your* overlay and writes runs under *your* `.kantoku/runs/`:
+
+```bash
+# from your project root; adjust the plugin path to where copilot installed it
+KANTOKU_PROJECT_ROOT="$PWD" \
+  node "<plugin>/.kantoku/bin/harness.mjs" start "config smoke-test" --session cfgcheck
+KANTOKU_PROJECT_ROOT="$PWD" \
+  node "<plugin>/.kantoku/bin/harness.mjs" status --session cfgcheck
+KANTOKU_PROJECT_ROOT="$PWD" \
+  node "<plugin>/.kantoku/bin/harness.mjs" cancel --session cfgcheck
+```
+
+`KANTOKU_PROJECT_ROOT` forces the project root; without it the engine walks up
+from the cwd to the nearest `.git` ancestor. The `status` output must reflect the
+gate/phase your overlay defines — confirming the overlay merged onto the default.
 
 If `start` throws (e.g. "revertableTo unknown phase", "duplicate phase id",
 "missing persona"), fix the config and re-run. Only report success once the smoke

@@ -31,51 +31,97 @@ Both are enforced by deterministic subprocess hooks, not by the model's goodwill
 ## Requirements
 
 - [GitHub Copilot CLI](https://github.com/github/copilot-cli)
-- Node.js 18+ (for the conductor and hooks; uses built-ins only)
+- Node.js 18+ (conductor and hooks; built-ins only)
 
-## Quick start (run kantoku in this repo)
+## Install (recommended: as a Copilot plugin)
 
-1. Open this repository in a Copilot CLI session. The extension, hooks, and
-   skills load automatically.
-2. State an engineering request, or invoke the **`kantoku`** skill. Copilot starts
-   a run and is now on rails through every phase and gate.
-3. Drive the debug CLI directly if you want to see the machine without Copilot:
-   ```bash
-   node .kantoku/bin/harness.mjs start "Add dark mode" --session dev
-   node .kantoku/bin/harness.mjs status --session dev
-   ```
+```bash
+copilot plugin marketplace add jankratochvilcz/kantoku
+copilot plugin install kantoku@kantoku
+```
+
+The plugin bundles the **engine** (conductor), the `workflow_*` extension, the
+enforcement hooks, and the two skills. Nothing is copied into your repo, and there
+is nothing to keep in sync.
+
+## Use it
+
+1. Open your repository in a Copilot CLI session (with the plugin enabled).
+2. State an engineering request — e.g. *"add a dark-mode toggle"* — or invoke the
+   **`kantoku`** skill. Copilot starts a run and is now **on rails**.
+3. It advances through **product → architecture → implementation → devops →
+   accept**. It **cannot end a turn while the current phase's gate is red**, and
+   **cannot edit source outside `implementation`**.
+4. Approve at the human checkpoints when asked: **product-spec**, **commit-push**
+   (before any git write), **prod-deploy**.
+
+That's the whole loop. The gates you define are guaranteed to run.
+
+## Point the gates at your project's commands
+
+kantoku ships generic `npm run …` gate placeholders. Override them with a tiny
+`.kantoku/pipeline.json` **overlay** committed in your repo — this is the only
+project-specific file you need:
+
+```jsonc
+{
+  "extends": "kantoku:default",
+  "phases": {
+    "implementation": {
+      "hardGate": {
+        "commands": [
+          { "label": "lint", "run": ["pnpm", "lint"] },
+          { "label": "test", "run": ["pnpm", "test"] }
+        ]
+      }
+    },
+    "devops": {
+      "hardGate": { "commands": [{ "label": "build", "run": ["pnpm", "build"] }] }
+    }
+  }
+}
+```
+
+The conductor deep-merges this onto the bundled default: everything you don't
+mention (phases, approvals, artifact requirements, profiles) is inherited; a
+phase's `commands` array is replaced wholesale. Add `.kantoku/runs/` (run state)
+to `.gitignore`. The **`customize-pipeline`** skill walks Copilot through adding a
+gate, a required artifact section, a phase, or an approval — and validates it.
+
+> **Engine/config split:** the generic engine lives in the plugin; each project
+> contributes only its `.kantoku/pipeline.json` overlay (and optional
+> `.kantoku/personas/*.md` overrides). No forks, no vendored engine.
+
+## Debug without Copilot
+
+Drive the conductor directly to see the state machine, or to smoke-test a config
+change:
+
+```bash
+node .kantoku/bin/harness.mjs start "Add dark mode" --session dev
+node .kantoku/bin/harness.mjs status --session dev
+node .kantoku/bin/harness.mjs cancel --session dev
+```
 
 See [`.kantoku/README.md`](.kantoku/README.md) for the full pipeline, enforcement
-model, and CLI reference.
+model, two-root (plugin vs self-host) design, and CLI reference.
 
-## Install into your own repo
+## Alternative: vendor it (self-host)
 
-Copy these paths into the target repository and commit them:
+Prefer to version-pin the engine in your repo, or hack on kantoku itself? Copy
+these paths into the target repository and commit them:
 
 ```
-.kantoku/                         # conductor, pipeline config, personas
-.github/extensions/kantoku/       # the workflow_* tools extension
+.kantoku/                          # conductor, pipeline config, personas
+.github/extensions/kantoku/        # the workflow_* tools extension
 .github/hooks/kantoku-agent-stop.json
 .github/hooks/kantoku-pre-tool-use.json
-.claude/skills/kantoku/           # the "run the loop" skill
-.claude/skills/customize-pipeline/# the "add/change a gate" skill
+.claude/skills/kantoku/            # the "run the loop" skill
+.claude/skills/customize-pipeline/ # the "add/change a gate" skill
 ```
 
-Then:
-
-1. Add `.kantoku/runs/` to your `.gitignore` (runtime state + artifacts).
-2. Point the command gates in `.kantoku/pipeline.json` at your project's real
-   verification/build commands (they ship as generic `npm run …` placeholders).
-   The `customize-pipeline` skill walks you through it.
-3. Open the repo in Copilot and go.
-
-## Customizing
-
-- **Phases / gates / approvals / profiles** → edit `.kantoku/pipeline.json`.
-- **Persona behaviour** → edit `.kantoku/personas/*.md`.
-- The **`customize-pipeline`** skill gives Copilot a guided, validated workflow for
-  adding a command gate, a required artifact section, a phase, or an approval
-  gate.
+Then `.gitignore` `.kantoku/runs/` and edit `.kantoku/pipeline.json` **directly**
+(in self-host you edit the full file instead of writing an overlay).
 
 ## How it fits together
 
