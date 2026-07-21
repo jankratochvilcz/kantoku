@@ -102,9 +102,14 @@ the same way — a project `personas/<id>.md` overrides the bundled one. See the
 
 ## Using it
 
-In a Copilot session, invoke the **`kantoku`** skill (or just state an
+First-time setup: invoke the **`onboard`** skill (*"set up kantoku here"*) — it
+detects the repo's stack, wires the `implementation`/`devops` gates to the real
+lint/test/build commands, writes `.kantoku/pipeline.json`, and git-ignores runs.
+
+Then, in a Copilot session, invoke the **`kantoku`** skill (or just state an
 engineering request — the extension nudges Copilot to start a run). From then on
-the tools + hooks keep the work on rails.
+the tools + hooks keep the work on rails. Use **`customize-pipeline`** to adjust a
+gate later.
 
 ## Debugging without Copilot
 

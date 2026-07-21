@@ -59,9 +59,16 @@ That's the whole loop. The gates you define are guaranteed to run.
 
 ## Point the gates at your project's commands
 
-kantoku ships generic `npm run …` gate placeholders. Override them with a tiny
-`.kantoku/pipeline.json` **overlay** committed in your repo — this is the only
-project-specific file you need:
+kantoku ships generic `npm run …` gate placeholders. The fastest way to wire your
+real commands is to **run the `onboard` skill** in a Copilot session — it detects
+your stack (`.sln`→dotnet, `package.json`→npm/pnpm, `go.mod`→go, `pyproject.toml`→
+pytest, …), discovers the actual lint/test/build commands, writes the overlay
+below, and git-ignores run state:
+
+> *"onboard this repo"* / *"set up kantoku here"* → invokes the **`onboard`** skill.
+
+Or write it by hand — a tiny `.kantoku/pipeline.json` **overlay** committed in your
+repo is the only project-specific file you need:
 
 ```jsonc
 {
@@ -85,8 +92,9 @@ project-specific file you need:
 The conductor deep-merges this onto the bundled default: everything you don't
 mention (phases, approvals, artifact requirements, profiles) is inherited; a
 phase's `commands` array is replaced wholesale. Add `.kantoku/runs/` (run state)
-to `.gitignore`. The **`customize-pipeline`** skill walks Copilot through adding a
-gate, a required artifact section, a phase, or an approval — and validates it.
+to `.gitignore`. The **`onboard`** skill generates all of this for you; the
+**`customize-pipeline`** skill adjusts it later (add a gate, a required artifact
+section, a phase, or an approval) and validates the result.
 
 > **Engine/config split:** the generic engine lives in the plugin; each project
 > contributes only its `.kantoku/pipeline.json` overlay (and optional
@@ -117,6 +125,7 @@ these paths into the target repository and commit them:
 .github/hooks/kantoku-agent-stop.json
 .github/hooks/kantoku-pre-tool-use.json
 .claude/skills/kantoku/            # the "run the loop" skill
+.claude/skills/onboard/            # the "set up kantoku for this repo" skill
 .claude/skills/customize-pipeline/ # the "add/change a gate" skill
 ```
 
