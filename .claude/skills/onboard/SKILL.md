@@ -90,8 +90,19 @@ If a `Makefile`/`Justfile` defines the canonical targets, prefer `make test` etc
 
 Each command is `{ "label": <name>, "run": [<bin>, <arg>, …] }`, with an optional
 `"cwd"` (relative to the repo root) for monorepos. `run` is an **argv array** — no
-shell, so no pipes/`&&`; if you need composition, wire a script/Make target and
-call that. Write `<repo>/.kantoku/pipeline.json`:
+shell, so no pipes/`&&`; if you need composition, add it to the project's own task
+runner (a `package.json` script, a Make target) and call that, rather than
+inventing a wrapper script the repo wouldn't otherwise have.
+
+A command whose first element is `kantoku:<name>` resolves to a **bundled gate
+script** — reuse these instead of writing your own:
+
+| Script | Purpose | Wire it into |
+|--------|---------|--------------|
+| `kantoku:open-pr` | Push the branch and open (or reuse) its PR. Idempotent, never commits. Optional arg = base branch (default: repo default). Needs authenticated `gh`. | `accept` |
+
+Only wire `kantoku:open-pr` if the user wants runs to land as a pull request —
+**ask** if it isn't clear from their request. Write `<repo>/.kantoku/pipeline.json`:
 
 ```jsonc
 {

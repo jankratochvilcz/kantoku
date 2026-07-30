@@ -96,6 +96,29 @@ to `.gitignore`. The **`onboard`** skill generates all of this for you; the
 **`customize-pipeline`** skill adjusts it later (add a gate, a required artifact
 section, a phase, or an approval) and validates the result.
 
+### Bundled gate scripts
+
+Some gate steps are the same in every repo, so kantoku ships them. Reference one
+as `kantoku:<name>` and it resolves to the shipped script — no per-repo copy, no
+absolute paths:
+
+| Script | What it does |
+|--------|--------------|
+| `kantoku:open-pr` | Pushes the current branch and opens (or reuses) its PR. Idempotent; never commits. Optional argument = base branch, defaulting to the repo's default branch. Needs an authenticated `gh`. |
+
+```jsonc
+"accept": {
+  "hardGate": {
+    "commands": [{ "label": "open-pr", "run": ["kantoku:open-pr"] }]
+  }
+}
+```
+
+Wiring it into the `accept` gate means every run that reaches final sign-off
+lands as a pull request. Lookup is project-first, so dropping
+`.kantoku/scripts/open-pr.sh` in your repo overrides the bundled one while the
+gate config stays the same.
+
 > **Engine/config split:** the generic engine lives in the plugin; each project
 > contributes only its `.kantoku/pipeline.json` overlay (and optional
 > `.kantoku/personas/*.md` overrides). No forks, no vendored engine.

@@ -4,8 +4,25 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { REPO_ROOT, runDir } from "./paths.mjs";
+import { REPO_ROOT, runDir, scriptPath } from "./paths.mjs";
 import { artifactsDir } from "./store.mjs";
+
+// A command's first element may name a bundled helper as `kantoku:<name>` (e.g.
+// `["kantoku:open-pr", "main"]`). Resolve it to an absolute path so the same gate
+// config works whether kantoku is installed as a plugin or vendored into the repo.
+// Anything else is passed through untouched (a PATH lookup or a repo-relative
+// script, both resolved by the OS against the command's cwd).
+const BUNDLED_PREFIX = "kantoku:";
+
+function resolveBin(bin) {
+  if (!bin.startsWith(BUNDLED_PREFIX)) return { bin };
+  const name = bin.slice(BUNDLED_PREFIX.length);
+  const path = scriptPath(name);
+  if (!path) {
+    return { error: `unknown bundled script "${bin}" — no scripts/${name} in the project or the kantoku install` };
+  }
+  return { bin: path };
+}
 
 // A required section heading is satisfied only by a heading that EQUALS it or
 // begins with it at a word boundary (e.g. "Observability (metrics)" satisfies
@@ -49,7 +66,12 @@ function checkArtifact(runId, spec) {
 
 function runCommand(cmd, timeoutSec, ctx = {}) {
   const cwd = cmd.cwd ? join(REPO_ROOT, cmd.cwd) : REPO_ROOT;
-  const [bin, ...args] = cmd.run;
+  const [rawBin, ...args] = cmd.run;
+  const resolved = resolveBin(rawBin);
+  if (resolved.error) {
+    return { kind: "command", label: cmd.label, passed: false, detail: resolved.error, logFile: null };
+  }
+  const bin = resolved.bin;
   const res = spawnSync(bin, args, {
     cwd,
     timeout: (timeoutSec || 1200) * 1000,
@@ -71,6 +93,7 @@ function runCommand(cmd, timeoutSec, ctx = {}) {
       writeFileSync(
         logFile,
         `# ${cmd.label} :: ${cmd.run.join(" ")} (cwd: ${cmd.cwd || "."})\n` +
+          (bin === rawBin ? "" : `# resolved: ${[bin, ...args].join(" ")}\n`) +
           `# exit: ${res.status === null ? `signal/timeout (${res.signal || "?"})` : res.status}\n\n${out}`
       );
     } catch {

@@ -108,6 +108,33 @@ root; add `"cwd": "subdir"` to run it inside a workspace subdirectory.
 `run` is an argv array (no shell). For a monorepo workspace:
 `{ "label": "api-test", "cwd": "packages/api", "run": ["npm", "run", "test"] }`.
 
+Because there is no shell, `&&`, pipes and globs don't work. Put any composition
+in a script or a package script (e.g. `"gate:lint": "npm run deps && npm run lint"`)
+and call that.
+
+## Recipe: use a bundled gate script
+
+Steps that are the same in every repo ship with kantoku under `.kantoku/scripts/`.
+Reference one as `kantoku:<name>` — it resolves to the shipped script whether
+kantoku is a plugin or vendored, so no absolute paths and no per-repo copy:
+
+| Script | Purpose |
+|--------|---------|
+| `kantoku:open-pr` | Push the current branch and open (or reuse) its pull request. Idempotent, never commits. Optional argument = base branch (default: the repo's default branch). Requires an authenticated `gh`. |
+
+```jsonc
+// make every run that reaches sign-off land as a PR:
+"accept": {
+  "hardGate": {
+    "commands": [{ "label": "open-pr", "run": ["kantoku:open-pr", "main"] }]
+  }
+}
+```
+
+Resolution is project-first: a `.kantoku/scripts/<name>.sh` in the repo overrides
+the bundled script while the gate config stays unchanged. Prefer these over
+copying a helper into the repo — one less thing to maintain per project.
+
 ## Recipe: require an artifact section
 
 Add the heading to `requiredSections`. The gate passes only if the artifact has a

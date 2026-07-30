@@ -28,6 +28,7 @@ export const PLUGIN_DIR = resolve(SRC_DIR, "..");
 export const HARNESS_DIR = PLUGIN_DIR; // back-compat alias
 export const DEFAULT_PIPELINE_PATH = join(PLUGIN_DIR, "pipeline.json");
 export const DEFAULT_PERSONAS_DIR = join(PLUGIN_DIR, "personas");
+export const DEFAULT_SCRIPTS_DIR = join(PLUGIN_DIR, "scripts");
 
 // --- Consumer project root ---------------------------------------------------
 // Resolution order:
@@ -78,6 +79,7 @@ export const REPO_ROOT = PROJECT_ROOT;
 export const PROJECT_KANTOKU_DIR = join(PROJECT_ROOT, ".kantoku");
 export const PROJECT_PIPELINE_PATH = join(PROJECT_KANTOKU_DIR, "pipeline.json");
 export const PROJECT_PERSONAS_DIR = join(PROJECT_KANTOKU_DIR, "personas");
+export const PROJECT_SCRIPTS_DIR = join(PROJECT_KANTOKU_DIR, "scripts");
 
 // PIPELINE_PATH kept as an export for back-compat: it points at the DEFAULT
 // (plugin) pipeline. The loader in pipeline.mjs decides default-vs-overlay.
@@ -104,6 +106,26 @@ export function personaPath(personaId) {
   const local = join(PROJECT_PERSONAS_DIR, `${personaId}.md`);
   if (existsSync(local)) return local;
   return join(DEFAULT_PERSONAS_DIR, `${personaId}.md`);
+}
+
+// Gate commands can reference a bundled script as `kantoku:<name>` instead of
+// hand-rolling the same helper in every consuming repo (see `scripts/`). Lookup is
+// project-first for the same reason personas are: dropping
+// `.kantoku/scripts/<name>.sh` in the repo overrides the bundled one, so a project
+// can special-case a helper without forking kantoku or renaming the gate.
+// Returns an absolute path, or null when no such script exists.
+const SCRIPT_EXTENSIONS = ["", ".sh", ".mjs", ".js"];
+
+export function scriptPath(name) {
+  // Reject traversal — `kantoku:` names address the two script dirs, nothing else.
+  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(name)) return null;
+  for (const dir of [PROJECT_SCRIPTS_DIR, DEFAULT_SCRIPTS_DIR]) {
+    for (const ext of SCRIPT_EXTENSIONS) {
+      const candidate = join(dir, `${name}${ext}`);
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return null;
 }
 
 // Resolve which pipeline.json to load. Returns { path, isProjectLocal }.

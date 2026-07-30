@@ -92,6 +92,7 @@ the same way — a project `personas/<id>.md` overrides the bundled one. See the
 .kantoku/
   pipeline.json         # phases, gates, approvals, revert edges, profiles (edit me)
   personas/*.md         # per-phase persona instructions (edit me)
+  scripts/*.sh          # bundled gate helpers, referenced as `kantoku:<name>`
   src/                  # conductor: paths, pipeline, store, gates, render, conductor
   bin/
     hook-agent-stop.mjs     # agentStop enforcement (reads stdin payload)
@@ -99,6 +100,26 @@ the same way — a project `personas/<id>.md` overrides the bundled one. See the
     harness.mjs             # debug/test CLI (drive & inspect runs, simulate hooks)
   runs/                 # gitignored runtime state + artifacts
 ```
+
+## Bundled gate scripts
+
+A few gate steps are identical in every repo, so kantoku ships them under
+`scripts/`. A command whose first element is `kantoku:<name>` resolves to one of
+these instead of being looked up on PATH:
+
+| Script | Purpose |
+|--------|---------|
+| `kantoku:open-pr` | Push the current branch and open (or reuse) its pull request. Idempotent, never commits, refuses on a dirty tree / detached HEAD / base branch / no commits ahead. Optional argument = base branch (default: the repo's default branch). Requires an authenticated `gh`. |
+
+```jsonc
+{ "label": "open-pr", "run": ["kantoku:open-pr", "main"] }
+```
+
+Resolution is **project-first**, exactly like personas: `<PROJECT_ROOT>/.kantoku/scripts/<name>`
+wins over the bundled `<PLUGIN_DIR>/scripts/<name>` (`.sh`, `.mjs` and `.js`
+suffixes are tried), so a repo can override a helper without touching its gate
+config. An unresolvable `kantoku:` name fails the gate with a clear message
+rather than a spawn error.
 
 ## Using it
 
