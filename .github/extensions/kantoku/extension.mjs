@@ -20,6 +20,46 @@ const conductorUrl = new URL(
 );
 const C = await import(conductorUrl.href);
 
+// --- project root -----------------------------------------------------------
+// The conductor is imported at module load, long before the host tells us which
+// session (and therefore which repository) we are serving. paths.mjs resolves the
+// project root lazily for exactly that reason; our job is to hand it the real one
+// as soon as we learn it, from whichever source speaks first.
+//
+// Sources, in order of reliability:
+//   1. input.workingDirectory — declared on the SDK's BaseHookInput, so it is
+//      present on EVERY hook input. This is the primary signal.
+//   2. session.rpc.workspaces.getWorkspace() → git_root ?? cwd. An on-demand
+//      query, so it works even before any hook fires. @experimental, hence
+//      best-effort only.
+//
+// Deliberately NOT used: the `path` field of getWorkspace() and
+// session.workspacePath (both are the session-state dir, not the repo), and
+// EXTENSION_PATH (in plugin layout it resolves inside the plugin cache). paths.mjs
+// would reject all three anyway; not consulting them keeps the intent legible.
+let sessionRef = null;
+
+async function ensureProjectRoot(input) {
+  // Only an explicit env override or a host pin is authoritative. A cwd walk-up
+  // that happened to succeed must NOT short-circuit this: the extension host's
+  // cwd can sit inside a different repo than the one the session serves (git
+  // worktrees, `copilot` launched from elsewhere), and projectRootInfo() memoises
+  // whatever it finds. Returning early on that guess would make the host signal
+  // unreachable forever, since only setProjectRoot() clears the memo.
+  const source = C.projectRootInfo().source;
+  if (source === "env" || source === "host-pin") return;
+
+  if (input && C.setProjectRoot(input.workingDirectory)) return;
+
+  try {
+    const res = await sessionRef?.rpc?.workspaces?.getWorkspace();
+    const ws = res && res.workspace;
+    if (ws && (C.setProjectRoot(ws.git_root) || C.setProjectRoot(ws.cwd))) return;
+  } catch {
+    /* @experimental and absent on remote sessions — never required */
+  }
+}
+
 function toResult(res) {
   const text = typeof res === "string" ? res : JSON.stringify(res, null, 2);
   const ok = res && typeof res === "object" ? res.ok !== false : true;
@@ -29,6 +69,9 @@ function toResult(res) {
 function guard(fn) {
   return async (args, invocation) => {
     try {
+      // A tool call can arrive before any hook has fired; resolve lazily here too
+      // rather than letting the conductor fall back to a guess.
+      await ensureProjectRoot(null);
       const sessionId = invocation && invocation.sessionId;
       return toResult(await fn(args || {}, sessionId));
     } catch (err) {
@@ -42,14 +85,18 @@ function guard(fn) {
 
 const session = await joinSession({
   hooks: {
-    onSessionStart: async () => ({
-      additionalContext:
-        "A deterministic engineering harness (.kantoku) is available. For any real " +
-        "feature/bugfix/deploy request, route the work through it: call workflow_start with the " +
-        "user's request to begin the gate-enforced pipeline (product → architecture → implementation " +
-        "→ devops → accept). See the `kantoku` skill. Casual questions do not need a run.",
-    }),
-    onUserPromptSubmitted: async (_input, invocation) => {
+    onSessionStart: async (input) => {
+      await ensureProjectRoot(input);
+      return {
+        additionalContext:
+          "A deterministic engineering harness (.kantoku) is available. For any real " +
+          "feature/bugfix/deploy request, route the work through it: call workflow_start with the " +
+          "user's request to begin the gate-enforced pipeline (product → architecture → implementation " +
+          "→ devops → accept). See the `kantoku` skill. Casual questions do not need a run.",
+      };
+    },
+    onUserPromptSubmitted: async (input, invocation) => {
+      await ensureProjectRoot(input);
       try {
         const st = C.status({ sessionId: invocation && invocation.sessionId });
         if (!st.ok) return; // no active run — don't nag
@@ -161,4 +208,14 @@ const session = await joinSession({
   ],
 });
 
+// Report where run state will go and how we worked that out. The original
+// root-resolution bug was invisible precisely because nothing logged this.
+sessionRef = session;
+await ensureProjectRoot(null);
+const rootInfo = C.projectRootInfo();
 await session.log("kantoku extension loaded (tools: workflow_start/status/submit/approve/result/cancel)");
+await session.log(
+  rootInfo.root
+    ? `kantoku project root: ${rootInfo.root} (source: ${rootInfo.source})`
+    : `kantoku project root: UNRESOLVED — workflow_* tools will fail until it is known. ${rootInfo.error}`,
+);

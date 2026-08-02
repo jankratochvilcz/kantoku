@@ -14,8 +14,8 @@ import {
 import { randomUUID } from "node:crypto";
 import { dirname } from "node:path";
 import {
-  RUNS_DIR,
-  BY_SESSION_DIR,
+  runsDir,
+  bySessionDir,
   runDir,
   statePath,
   artifactsDir,
@@ -64,7 +64,7 @@ export function saveRun(state) {
 }
 
 export function setActiveRun(sessionId, runId) {
-  ensureDir(BY_SESSION_DIR);
+  ensureDir(bySessionDir());
   const tmp = `${sessionPointerPath(sessionId)}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify({ runId, at: new Date().toISOString() }));
   renameSync(tmp, sessionPointerPath(sessionId));
@@ -103,9 +103,10 @@ export function isTerminal(status) {
 }
 
 export function listRuns() {
-  if (!existsSync(RUNS_DIR)) return [];
+  const dir = runsDir();
+  if (!existsSync(dir)) return [];
   const out = [];
-  for (const name of readdirSync(RUNS_DIR)) {
+  for (const name of readdirSync(dir)) {
     if (name === "by-session") continue;
     const s = loadRun(name);
     if (s) out.push(s);

@@ -137,6 +137,35 @@ node .kantoku/bin/harness.mjs cancel --session dev
 See [`.kantoku/README.md`](.kantoku/README.md) for the full pipeline, enforcement
 model, two-root (plugin vs self-host) design, and CLI reference.
 
+## Troubleshooting: "could not determine the project root"
+
+```
+kantoku: could not determine the project root.
+  - KANTOKU_PROJECT_ROOT is not set
+  - no host (Copilot extension or hook) supplied a working directory
+  - no ancestor of the current directory (…) contains .git or a project .kantoku/
+
+Set KANTOKU_PROJECT_ROOT to the absolute path of your repository, or run kantoku
+from inside it.
+```
+
+kantoku needs to know which repository it is working on: that is where run state is
+written, where gate commands execute, and what "source" means when it blocks
+out-of-phase edits. It will **not** guess — a wrong root silently disables all three
+guarantees, which is far worse than a clear error.
+
+You will see this if you run the engine from a directory with no `.git` ancestor, or
+if the Copilot host could not tell the extension its working directory. Fix it by
+running from inside your repo, or by setting the override:
+
+```bash
+export KANTOKU_PROJECT_ROOT=/absolute/path/to/your/repo
+```
+
+`KANTOKU_PROJECT_ROOT` outranks every other source, so it also works as an escape
+hatch for unusual layouts. `workflow_status` always reports the root in use and
+which source produced it.
+
 ## Alternative: vendor it (self-host)
 
 Prefer to version-pin the engine in your repo, or hack on kantoku itself? Copy
@@ -169,6 +198,23 @@ you state intent
    agentStop hook ── blocks turn-end while a gate is red
    preToolUse hook ─ denies source edits outside implementation
 ```
+
+## Developing kantoku itself
+
+The shipped plugin is dependency-free ESM; the tooling below is dev-only and is not
+part of the plugin package (no manifest references `test/` or `tools/`).
+
+```bash
+npm install        # typescript + @types/node, the only devDependencies
+npm run lint       # node --check every .mjs, JSON.parse every config
+npm run type-check # tsc --noEmit on the test project
+npm test           # compile test/src and run it with node --test
+npm run build      # compile, then verify every manifest path exists
+```
+
+Tests live in `test/src/*.test.ts` and exercise the real engine modules and the real
+hook scripts as separate processes. They are written against the plugin-layout
+failure mode: process cwd inside a fake `~/.copilot`, repository elsewhere.
 
 ## License
 

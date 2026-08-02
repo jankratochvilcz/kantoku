@@ -2,7 +2,6 @@
 // workflow_* tools; hooks enforce it. No LLM logic lives here — only phase order,
 // gates, HITL approvals, and Project-Manager revert routing.
 import { resolve, sep, basename } from "node:path";
-import { tmpdir } from "node:os";
 import {
   loadPipeline,
   getProfile,
@@ -20,7 +19,7 @@ import {
   isTerminal,
   artifactsDir,
 } from "./store.mjs";
-import { RUNS_DIR, REPO_ROOT } from "./paths.mjs";
+import { runsDir, repoRoot, projectRootInfo, setProjectRoot } from "./paths.mjs";
 import { runHardGate } from "./gates.mjs";
 import { renderPhaseInstruction, renderBlockReason } from "./render.mjs";
 
@@ -82,6 +81,10 @@ export function status({ sessionId, runId } = {}) {
     currentPhase: state.currentPhase,
     order: state.order,
     pendingApproval: state.pendingApproval,
+    // Where run state lives and gate commands run, plus how we worked that out.
+    // Surfaced so a wrong root is visible at a glance instead of silently
+    // misdirecting every gate.
+    projectRoot: projectRootInfo(),
     phases: summarizePhases(state),
     instruction: isTerminal(state.status) ? null : renderPhaseInstruction(pipeline, state),
   };
@@ -305,21 +308,32 @@ export function decideEdit({ sessionId, filePath } = {}) {
   if (!filePath) return { allow: true };
 
   const abs = resolve(String(filePath));
-  const runsPrefix = RUNS_DIR + sep;
-  const tmpPrefix = resolve(tmpdir()) + sep;
-  const repoPrefix = REPO_ROOT + sep;
+  // Resolved per call: the host may only learn the project root after import.
+  const runs = runsDir();
+  const runsPrefix = runs + sep;
+  const repoPrefix = repoRoot() + sep;
 
   if (abs.startsWith(runsPrefix)) return { allow: true }; // harness artifacts/state
-  if (abs.startsWith(tmpPrefix)) return { allow: true };
   if (basename(abs) === "plan.md") return { allow: true };
   if (ALLOW_EDIT_MARKERS.some((m) => abs.includes(m))) return { allow: true };
-  if (!abs.startsWith(repoPrefix)) return { allow: true }; // outside the repo
+  // Everything outside the project root is scratch — session state, os.tmpdir(),
+  // another checkout — and is not this run's source. Note this is decided by repo
+  // membership alone: an unconditional os.tmpdir() allowance used to sit ahead of
+  // this check and silently exempted every file of a repo that happened to live
+  // under the temp dir, which is exactly the "enforcement quietly off" failure
+  // this change exists to remove.
+  if (!abs.startsWith(repoPrefix)) return { allow: true };
 
   return {
     allow: false,
     reason:
       `kantoku: editing source is BLOCKED during phase "${state.currentPhase}". ` +
       `Only the "implementation" phase may modify source. Do this phase's work (see workflow_status) ` +
-      `and advance with workflow_submit. Artifacts under ${RUNS_DIR} remain writable.`,
+      `and advance with workflow_submit. Artifacts under ${runs} remain writable.`,
   };
 }
+
+// Re-exported so hosts (the Copilot extension, the hook scripts) can pin the
+// project root without importing paths.mjs separately — they already import this
+// module, and the pin must happen before any run state is touched.
+export { setProjectRoot, projectRootInfo };

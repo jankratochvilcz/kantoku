@@ -9,7 +9,7 @@
 // exiting 0. We only ever emit "deny" when we positively determine out-of-phase.
 //
 // The conductor (which pulls in paths.mjs) is imported DYNAMICALLY, after we've had
-// a chance to pin KANTOKU_PROJECT_ROOT from the hook payload.
+// a chance to pin the project root from the hook payload.
 
 async function readStdin() {
   const chunks = [];
@@ -21,15 +21,22 @@ function emit(permissionDecision, permissionDecisionReason) {
   process.stdout.write(JSON.stringify({ permissionDecision, permissionDecisionReason }));
 }
 
-// If the host tells us the workspace/repo root, pin PROJECT_ROOT to it before the
-// conductor (→ paths.mjs) resolves. Otherwise paths.mjs falls back to a cwd walk-up.
+// The host tells us the session's working directory; pin the project root to it so
+// this hook reads the SAME run state the extension writes. `workingDirectory` is
+// declared on the SDK's BaseHookInput and is therefore present on every hook input,
+// which makes it the reliable signal — the others are tolerated aliases.
+//
+// Deliberately NOT consulted: `workspacePath`. That is the session-state directory
+// (~/.copilot/session-state/<id>), not the repository; trusting it pointed the root
+// at the Copilot home.
 function projectRootFromPayload(p) {
   return (
+    p.workingDirectory ||
+    p.working_directory ||
     p.projectRoot ||
     p.project_root ||
     p.workspaceRoot ||
     p.workspace_root ||
-    p.workspacePath ||
     p.repoRoot ||
     p.cwd ||
     null
@@ -49,15 +56,25 @@ function extractPath(args) {
 try {
   const raw = await readStdin();
   const payload = raw ? JSON.parse(raw) : {};
-  if (!process.env.KANTOKU_PROJECT_ROOT) {
-    const root = projectRootFromPayload(payload);
-    if (root) process.env.KANTOKU_PROJECT_ROOT = String(root);
+  const C = await import("../src/conductor.mjs");
+  C.setProjectRoot(projectRootFromPayload(payload));
+
+  const rootInfo = C.projectRootInfo();
+  if (!rootInfo.root) {
+    // Fail open, but say so. A silent allow here is exactly what hid the original
+    // root-resolution bug: enforcement was off and nothing reported it.
+    emit(
+      "allow",
+      "kantoku: enforcement is OFF for this edit — the project root could not be determined, " +
+        "so there is no run state to check. Set KANTOKU_PROJECT_ROOT to your repository to re-enable it.",
+    );
+    process.exit(0);
   }
-  const { decideEdit } = await import("../src/conductor.mjs");
+
   const sessionId = payload.sessionId || payload.session_id;
   const args = payload.toolArgs || payload.tool_args || payload.arguments || {};
   const filePath = extractPath(args);
-  const decision = decideEdit({ sessionId, filePath });
+  const decision = C.decideEdit({ sessionId, filePath });
   if (decision.allow) {
     emit("allow", "");
   } else {

@@ -6,6 +6,9 @@ node_modules/
 npm-debug.log*
 yarn-error.log*
 
+# Compiled test suite (source of truth is test/src/*.ts)
+test/dist/
+
 # OS / editor junk
 .DS_Store
 Thumbs.db

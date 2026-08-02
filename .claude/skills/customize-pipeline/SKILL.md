@@ -205,7 +205,8 @@ KANTOKU_PROJECT_ROOT="$PWD" \
 ```
 
 `KANTOKU_PROJECT_ROOT` forces the project root; without it the engine walks up
-from the cwd to the nearest `.git` ancestor. The `status` output must reflect the
+from the cwd to the nearest `.git` ancestor, and **fails loudly** if there isn't
+one (it will not guess). The `status` output must reflect the
 gate/phase your overlay defines — confirming the overlay merged onto the default.
 
 If `start` throws (e.g. "revertableTo unknown phase", "duplicate phase id",

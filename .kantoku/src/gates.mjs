@@ -4,7 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { REPO_ROOT, runDir, scriptPath } from "./paths.mjs";
+import { repoRoot, runDir, scriptPath } from "./paths.mjs";
 import { artifactsDir } from "./store.mjs";
 
 // A command's first element may name a bundled helper as `kantoku:<name>` (e.g.
@@ -65,7 +65,10 @@ function checkArtifact(runId, spec) {
 }
 
 function runCommand(cmd, timeoutSec, ctx = {}) {
-  const cwd = cmd.cwd ? join(REPO_ROOT, cmd.cwd) : REPO_ROOT;
+  // Resolved per call, not at module load: the host may only learn the project
+  // root after this module was imported.
+  const root = repoRoot();
+  const cwd = cmd.cwd ? join(root, cmd.cwd) : root;
   const [rawBin, ...args] = cmd.run;
   const resolved = resolveBin(rawBin);
   if (resolved.error) {
