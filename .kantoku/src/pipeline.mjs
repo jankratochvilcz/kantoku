@@ -17,7 +17,12 @@
 import { readFileSync } from "node:fs";
 import { DEFAULT_PIPELINE_PATH, personaPath, resolvePipelineSource } from "./paths.mjs";
 
+// Cached per resolved pipeline path, not just "once". The path is root-derived
+// (resolvePipelineSource -> projectPipelinePath -> projectRoot), so a host that
+// corrects the project root after this module was imported must not keep being
+// served the previous project's phases, gates, and editsSource flags.
 let cache = null;
+let cacheKey = null;
 
 function isPlainObject(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
@@ -65,8 +70,8 @@ function readJson(path) {
 }
 
 export function loadPipeline() {
-  if (cache) return cache;
   const { path, isProjectLocal } = resolvePipelineSource();
+  if (cache && cacheKey === path) return cache;
   let p = readJson(path);
 
   if (isProjectLocal && !Array.isArray(p.phases)) {
@@ -79,12 +84,14 @@ export function loadPipeline() {
 
   validate(p);
   cache = p;
+  cacheKey = path;
   return p;
 }
 
 // Test/introspection helper: force reload on next loadPipeline().
 export function clearPipelineCache() {
   cache = null;
+  cacheKey = null;
 }
 
 function validate(p) {

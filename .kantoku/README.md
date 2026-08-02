@@ -44,7 +44,11 @@ Point them at your project's real verification commands — see the
    turn-end while the active phase's gate is red / the phase is incomplete
    (except while awaiting a human).
 3. **`preToolUse` hook** `.github/hooks/kantoku-pre-tool-use.json` — denies
-   source edits in every phase except `implementation`.
+   source edits in every phase except `implementation`. "Source" means anything
+   inside PROJECT_ROOT other than `.kantoku/runs/`, `plan.md`, and the Copilot
+   session-state dir. Membership is decided by the project root alone, so a
+   checkout that happens to live under the system temp dir is governed like any
+   other.
 
 All three read the **same on-disk run state**, so the guarantee holds even if the
 extension fails to load. The hooks fail **open** on an internal error (they never
@@ -64,10 +68,56 @@ kantoku resolves **two independent roots**:
   bundled default `pipeline.json`, and `personas/`). Derived from the module's own
   location, so it works whether the code is vendored in your repo or installed in
   the Copilot plugin cache.
-- **PROJECT_ROOT** — the consuming repository. Resolution order: (1) the
-  `KANTOKU_PROJECT_ROOT` env var, (2) walk up from `process.cwd()` to the nearest
-  `.git` ancestor, (3) `process.cwd()`. Runs, artifacts, and your config overlay
-  all live here.
+- **PROJECT_ROOT** — the consuming repository. Runs, artifacts, and your config
+  overlay all live here. It is resolved **lazily, on first use** — never at import
+  time — because in plugin layout the extension imports the engine long before the
+  host tells it which session (and therefore which repo) it is serving.
+
+  Resolution order, first match wins:
+
+  1. **`KANTOKU_PROJECT_ROOT`** — an explicit assertion by a human, a test, or a
+     host. Obeyed verbatim, exempt from the plausibility guard below.
+  2. **A host pin.** The Copilot extension and both hook scripts call
+     `setProjectRoot()` as soon as they learn the session's working directory
+     (`workingDirectory` is on every SDK hook input; the extension also queries
+     `workspaces.getWorkspace()` → `git_root ?? cwd`). This is what makes the
+     extension and the hooks agree on one root.
+  3. **A guarded walk-up from `process.cwd()`** to the nearest ancestor with `.git`
+     (strong signal) or a non-plugin `.kantoku/` (weak fallback). This is what makes
+     self-host mode and direct `harness.mjs` use work with zero configuration.
+  4. **Nothing — it throws `KantokuProjectRootError`.**
+
+  **There is no `process.cwd()` fallback.** Steps 2 and 3 additionally refuse any
+  candidate that cannot plausibly be a project: the Copilot home (`~/.copilot` or
+  `$COPILOT_HOME`, which is the extension host's cwd in plugin layout), `$HOME`
+  itself, kantoku's own engine directory, the filesystem root, and anything that
+  does not exist.
+
+  > **Host contract.** The resolution is memoised, and `projectRootInfo()` is what
+  > *performs* it — so a host must not treat "a root exists" as "my work is done"
+  > and skip its own `setProjectRoot()` call. A walk-up can succeed for the wrong
+  > reason whenever the host process's cwd sits in a different repo than the
+  > session it serves (sibling git worktrees, `copilot` launched from elsewhere).
+  > Check `projectRootInfo().source` and keep pinning unless it is already `env` or
+  > `host-pin`. `setProjectRoot()` clears the memo, so a later, better signal always
+  > wins; anything derived from the root (the pipeline config cache included) is
+  > keyed so it follows the correction rather than going stale.
+
+  > **Why it refuses rather than guesses.** Falling back to cwd let kantoku adopt
+  > `~/.copilot` as "the repo" when installed as a plugin. That one wrong answer
+  > silently voided three guarantees at once: gate commands ran in the wrong
+  > directory and always failed; `decideEdit()` treated every real repo file as
+  > "outside the repo" and so allowed source edits in **every** phase; and the
+  > extension wrote run state to `~/.copilot/.kantoku/runs/` while the hooks — which
+  > the CLI spawns with the repo as cwd — read `<repo>/.kantoku/runs/`, saw no
+  > active run, and enforced nothing. A loud failure naming `KANTOKU_PROJECT_ROOT`
+  > is strictly better than a confident wrong answer.
+
+  The two hooks stay **fail-open** when the root is unknown (they must never trap
+  you), but they now say so explicitly instead of silently allowing everything:
+  `agentStop` emits `_kantokuEnforcement: "off"`, and `preToolUse` allows with a
+  reason that begins "kantoku: enforcement is OFF". `workflow_status` reports the
+  resolved root and which of the four sources produced it.
 
 That split gives two supported layouts:
 
