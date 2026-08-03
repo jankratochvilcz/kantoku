@@ -5,7 +5,7 @@
 // A plugin is installed by checking the repo out into the plugin cache, so a
 // manifest that references a moved or renamed file fails at install time on
 // someone else's machine. This is the `build` gate's job to catch here instead.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,11 +25,36 @@ function mustExist(rel, why) {
   if (rel && !existsSync(join(ROOT, rel))) problems.push(`${why} → missing path: ${rel}`);
 }
 
+// The CLI treats plugin.json "extensions" as a directory to SCAN: it looks for
+// subdirectories that contain an extension.mjs. Pointing it straight at the
+// extension's own directory silently discovers nothing — the path exists, so a
+// plain existence check passes while the plugin ships no extensions at all.
+function checkExtensionsDir(rel) {
+  const abs = join(ROOT, rel);
+  if (!existsSync(abs) || !statSync(abs).isDirectory()) return;
+
+  if (existsSync(join(abs, "extension.mjs"))) {
+    problems.push(
+      `plugin.json "extensions" (${rel}) is an extension directory, not the ` +
+        `directory to scan — the CLI looks one level down. Use its parent.`,
+    );
+    return;
+  }
+
+  const found = readdirSync(abs, { withFileTypes: true }).filter(
+    (e) => e.isDirectory() && existsSync(join(abs, e.name, "extension.mjs")),
+  );
+  if (found.length === 0) {
+    problems.push(`plugin.json "extensions" (${rel}) has no subdirectory containing extension.mjs`);
+  }
+}
+
 const plugin = readJson("plugin.json");
 if (plugin) {
   for (const key of ["extensions", "hooks", "skills"]) {
     if (plugin[key]) mustExist(plugin[key], `plugin.json "${key}"`);
   }
+  if (plugin.extensions) checkExtensionsDir(plugin.extensions);
 
   // The test project is development tooling. If a manifest ever starts pointing at
   // it, every installed plugin would carry a TypeScript toolchain it cannot use.
