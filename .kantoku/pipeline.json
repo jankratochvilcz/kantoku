@@ -80,8 +80,9 @@
       "editsSource": true,
       "produces": null,
       "hardGate": {
-        "comment": "Example gate: your project's verification commands, run from the repo root. Replace these with your real scripts (see the customize-pipeline skill). Each command must exit 0.",
+        "comment": "branch-freshness is bundled and generic — keep it. The rest are example verification commands: replace them with your real scripts (see the customize-pipeline skill). Each command must exit 0.",
         "commands": [
+          { "label": "branch-freshness", "run": ["kantoku:require-fresh-branch"] },
           { "label": "lint", "run": ["npm", "run", "lint"] },
           { "label": "type-check", "run": ["npm", "run", "type-check"] },
           { "label": "test", "run": ["npm", "run", "test"] }

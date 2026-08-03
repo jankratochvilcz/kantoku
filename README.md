@@ -104,6 +104,7 @@ absolute paths:
 
 | Script | What it does |
 |--------|--------------|
+| `kantoku:require-fresh-branch` | Fetches the default branch and fails unless your branch already contains its tip, telling the agent to rebase (and how to resolve conflicts). Wired into `implementation` by default. Read-only: it never merges, commits or pushes. |
 | `kantoku:open-pr` | Pushes the current branch and opens (or reuses) its PR. Idempotent; never commits. Optional argument = base branch, defaulting to the repo's default branch. Needs an authenticated `gh`. |
 
 ```jsonc

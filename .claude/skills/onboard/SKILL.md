@@ -99,6 +99,7 @@ script** — reuse these instead of writing your own:
 
 | Script | Purpose | Wire it into |
 |--------|---------|--------------|
+| `kantoku:require-fresh-branch` | Fetch the default branch and fail unless the branch already contains its tip, telling the agent to rebase and resolve conflicts. Read-only, no network writes. | `implementation` (already in the default) |
 | `kantoku:open-pr` | Push the branch and open (or reuse) its PR. Idempotent, never commits. Optional arg = base branch (default: repo default). Needs authenticated `gh`. | `accept` |
 
 Only wire `kantoku:open-pr` if the user wants runs to land as a pull request —
@@ -111,6 +112,7 @@ Only wire `kantoku:open-pr` if the user wants runs to land as a pull request —
     "implementation": {
       "hardGate": {
         "commands": [
+          { "label": "branch-freshness", "run": ["kantoku:require-fresh-branch"] },
           { "label": "format", "run": ["dotnet", "format", "--verify-no-changes"] },
           { "label": "test", "run": ["dotnet", "test", "--no-restore"] }
         ]
@@ -136,6 +138,7 @@ Monorepo example (front-end app in `apps/web`, API in `services/api`):
     "implementation": {
       "hardGate": {
         "commands": [
+          { "label": "branch-freshness", "run": ["kantoku:require-fresh-branch"] },
           { "label": "web-lint", "run": ["pnpm", "lint"], "cwd": "apps/web" },
           { "label": "web-test", "run": ["pnpm", "test"], "cwd": "apps/web" },
           { "label": "api-test", "run": ["dotnet", "test", "--no-restore"], "cwd": "services/api" }
@@ -157,8 +160,9 @@ Monorepo example (front-end app in `apps/web`, API in `services/api`):
 The conductor deep-merges this onto the default: everything you omit (the
 product/architecture/accept artifact gates, approvals, profiles, personas) is
 inherited. A phase's `commands` array is **replaced wholesale**, so list every
-command you want for that phase. If a command is slow, add `"timeoutSec": <n>` to
-the phase's `hardGate` (it defaults to a few minutes).
+command you want for that phase — including `branch-freshness`, which you would
+otherwise lose from the default `implementation` gate. If a command is slow, add
+`"timeoutSec": <n>` to the phase's `hardGate` (it defaults to a few minutes).
 
 > **Self-host repos** (kantoku vendored into the repo, not installed as a plugin)
 > edit the full `.kantoku/pipeline.json` array directly instead of an overlay —

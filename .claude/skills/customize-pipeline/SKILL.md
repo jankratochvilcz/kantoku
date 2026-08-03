@@ -120,6 +120,7 @@ kantoku is a plugin or vendored, so no absolute paths and no per-repo copy:
 
 | Script | Purpose |
 |--------|---------|
+| `kantoku:require-fresh-branch` | Fetch the default branch and fail unless the current branch already contains its tip, with rebase/conflict instructions in the failure output. Already the first step of the default `implementation` gate. Read-only: never merges, commits or pushes. |
 | `kantoku:open-pr` | Push the current branch and open (or reuse) its pull request. Idempotent, never commits. Optional argument = base branch (default: the repo's default branch). Requires an authenticated `gh`. |
 
 ```jsonc
@@ -134,6 +135,9 @@ kantoku is a plugin or vendored, so no absolute paths and no per-repo copy:
 Resolution is project-first: a `.kantoku/scripts/<name>.sh` in the repo overrides
 the bundled script while the gate config stays unchanged. Prefer these over
 copying a helper into the repo — one less thing to maintain per project.
+
+> **Arrays replace, they don't merge.** Overriding a phase's `commands` drops
+> every default entry — re-list the bundled steps you want to keep.
 
 ## Recipe: require an artifact section
 
