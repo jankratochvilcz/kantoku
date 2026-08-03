@@ -17,7 +17,7 @@
     "conductor",
     "hooks"
   ],
-  "extensions": ".github/extensions/kantoku",
+  "extensions": ".github/extensions",
   "hooks": "plugin.hooks.json",
   "skills": ".claude/skills"
 }
