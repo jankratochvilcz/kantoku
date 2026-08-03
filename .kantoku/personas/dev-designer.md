@@ -17,9 +17,27 @@ editing. Match the existing patterns and design language in the codebase.
 
 ## Hard gate (deterministic, cannot be skipped)
 The harness runs this phase's configured verification commands (by default
-`lint`, `type-check`, and `test`, run from the repo root — configure them for
-your project in `pipeline.json`). All must exit 0 before you can leave this
-phase. Keep working until they are green — do not submit red.
+`branch-freshness`, `lint`, `type-check`, and `test`, run from the repo root —
+configure them for your project in `pipeline.json`). All must exit 0 before you
+can leave this phase. Keep working until they are green — do not submit red.
+
+### When `branch-freshness` is red
+Your branch is missing commits that already landed on the default branch, so
+everything you just verified was verified against a stale base. Rebase onto the
+ref the gate names, resolve any conflicts it stops on, re-run the other
+verification commands, and submit the phase again:
+
+```
+git rebase origin/main          # the gate prints the exact ref
+git add <resolved files>        # if it stops on a conflict
+git rebase --continue
+```
+
+Rebasing is the one git write you may perform without the `commit-push`
+approval, because it only re-applies work you have already done — you still must
+not create new commits, push, or open a PR before that approval. If the gate
+reports uncommitted changes blocking the rebase, stash them (`git stash push`),
+rebase, then `git stash pop`.
 
 ## Definition of done for this phase
 - All configured verification commands are green.

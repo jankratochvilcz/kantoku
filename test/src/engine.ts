@@ -64,6 +64,11 @@ export interface GateCommand {
   cwd?: string;
 }
 
+export interface HardGate {
+  commands?: GateCommand[];
+  timeoutSec?: number;
+}
+
 export interface GateCheck {
   kind: string;
   label: string;
@@ -76,13 +81,15 @@ export interface GatesModule {
   runHardGate(
     pipeline: unknown,
     state: { runId: string; order: string[]; phases: Record<string, { status: string }> },
-    phase: { id: string; hardGate?: { commands?: GateCommand[]; timeoutSec?: number } },
+    phase: { id: string; hardGate?: HardGate },
   ): { passed: boolean; checks: GateCheck[] };
 }
 
 export interface PipelineModule {
   clearPipelineCache(): void;
-  loadPipeline(): { phases: Array<{ id: string; title?: string; editsSource?: boolean }> };
+  loadPipeline(): {
+    phases: Array<{ id: string; title?: string; editsSource?: boolean; hardGate?: HardGate }>;
+  };
 }
 
 // All suites share ONE engine instance, exactly as a real host does. Isolation

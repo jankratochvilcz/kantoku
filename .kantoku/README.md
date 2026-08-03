@@ -159,9 +159,11 @@ these instead of being looked up on PATH:
 
 | Script | Purpose |
 |--------|---------|
+| `kantoku:require-fresh-branch` | Fetch the default branch and fail unless the current branch already contains its tip, with rebase-and-resolve instructions in the failure output. Wired into `implementation` by default. Read-only — fetches into the remote-tracking ref only, never merges, commits or pushes. Skips (green) when the branch *is* the base branch, when the repo has no remote, or when `KANTOKU_BRANCH_FRESHNESS` is `off`; fails when it cannot determine the answer. `KANTOKU_FRESHNESS_REMOTE` overrides the remote (default `origin`). |
 | `kantoku:open-pr` | Push the current branch and open (or reuse) its pull request. Idempotent, never commits, refuses on a dirty tree / detached HEAD / base branch / no commits ahead. Optional argument = base branch (default: the repo's default branch). Requires an authenticated `gh`. |
 
 ```jsonc
+{ "label": "branch-freshness", "run": ["kantoku:require-fresh-branch"] }
 { "label": "open-pr", "run": ["kantoku:open-pr", "main"] }
 ```
 
